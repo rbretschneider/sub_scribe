@@ -103,7 +103,7 @@ func TestBuildEpisodeNFO(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			body, err := BuildEpisodeNFO(tt.media, tt.sourceName, SeasonEpisode{})
+			body, err := BuildEpisodeNFO(tt.media, domain.ShowInfo{Name: tt.sourceName}, SeasonEpisode{})
 			if err != nil {
 				t.Fatalf("BuildEpisodeNFO: %v", err)
 			}
@@ -125,7 +125,7 @@ func assertHasXMLHeader(t *testing.T, body []byte) {
 }
 
 func TestBuildEpisodeNFORootElement(t *testing.T) {
-	body, err := BuildEpisodeNFO(sampleMedia(), "Src", SeasonEpisode{})
+	body, err := BuildEpisodeNFO(sampleMedia(), domain.ShowInfo{Name: "Src"}, SeasonEpisode{})
 	if err != nil {
 		t.Fatalf("BuildEpisodeNFO: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestBuildEpisodeNFORootElement(t *testing.T) {
 }
 
 func TestBuildMovieNFO(t *testing.T) {
-	body, err := BuildMovieNFO(sampleMedia(), "My Channel")
+	body, err := BuildMovieNFO(sampleMedia(), domain.ShowInfo{Name: "My Channel"})
 	if err != nil {
 		t.Fatalf("BuildMovieNFO: %v", err)
 	}
@@ -172,7 +172,7 @@ func TestBuildNFODispatchesOnFormat(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			body, err := BuildNFO(sampleMedia(), "Src", tt.format, SeasonEpisode{})
+			body, err := BuildNFO(sampleMedia(), domain.ShowInfo{Name: "Src"}, tt.format, SeasonEpisode{})
 			if err != nil {
 				t.Fatalf("BuildNFO: %v", err)
 			}
@@ -191,7 +191,7 @@ func TestWriteForPlexWritesMovieNFO(t *testing.T) {
 	}
 
 	w := NewWriter()
-	if _, err := w.WriteFor(context.Background(), mediaPath, sampleMedia(), "Chan", domain.MetadataMovie); err != nil {
+	if _, err := w.WriteFor(context.Background(), mediaPath, sampleMedia(), domain.ShowInfo{Name: "Chan"}, domain.MetadataMovie); err != nil {
 		t.Fatalf("WriteFor: %v", err)
 	}
 
@@ -212,7 +212,7 @@ func TestWriteForCreatesSidecar(t *testing.T) {
 	}
 
 	w := NewWriter()
-	if _, err := w.WriteFor(context.Background(), mediaPath, sampleMedia(), "My Channel", domain.MetadataEpisode); err != nil {
+	if _, err := w.WriteFor(context.Background(), mediaPath, sampleMedia(), domain.ShowInfo{Name: "My Channel"}, domain.MetadataEpisode); err != nil {
 		t.Fatalf("WriteFor: %v", err)
 	}
 
@@ -238,7 +238,7 @@ func TestWriteForCancelledContext(t *testing.T) {
 	cancel()
 
 	w := NewWriter()
-	if _, err := w.WriteFor(ctx, mediaPath, sampleMedia(), "Src", domain.MetadataMovie); err == nil {
+	if _, err := w.WriteFor(ctx, mediaPath, sampleMedia(), domain.ShowInfo{Name: "Src"}, domain.MetadataMovie); err == nil {
 		t.Fatal("expected error for cancelled context, got nil")
 	}
 	if _, err := os.Stat(filepath.Join(dir, "video.nfo")); !os.IsNotExist(err) {

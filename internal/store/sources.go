@@ -25,7 +25,7 @@ const sourceColumns = `id, name, url, collection_type, media_profile_id, enabled
 	index_frequency_seconds, last_indexed_at, cookie_behavior, download_cutoff,
 	title_filter_pattern, shorts_rule, livestreams_rule, retention_after_seconds,
 	cutoff_window_seconds, description_cleanup, description_strip_patterns,
-	feed_token, created_at, updated_at`
+	content_rating, feed_token, created_at, updated_at`
 
 // toDurationSeconds converts a duration to the whole-seconds integer stored in
 // the *_seconds columns.
@@ -49,15 +49,15 @@ func (r *SourceRepo) Create(ctx context.Context, source domain.Source) (int64, e
 			index_frequency_seconds, last_indexed_at, cookie_behavior, download_cutoff,
 			title_filter_pattern, shorts_rule, livestreams_rule, retention_after_seconds,
 			cutoff_window_seconds, description_cleanup, description_strip_patterns,
-			feed_token, created_at, updated_at)
-		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			content_rating, feed_token, created_at, updated_at)
+		 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		source.Name, source.URL, source.CollectionType, source.MediaProfileID,
 		boolToInt(source.Enabled), toDurationSeconds(source.IndexFrequency),
 		toNullUnix(source.LastIndexedAt), source.CookieBehavior,
 		toNullUnix(source.DownloadCutoff), source.TitleFilterPattern,
 		source.ShortsRule, source.LivestreamsRule,
 		toDurationSeconds(source.RetentionAfter), toDurationSeconds(source.CutoffWindow),
-		source.DescriptionCleanup.Effective(), patterns,
+		source.DescriptionCleanup.Effective(), patterns, source.ContentRating,
 		source.FeedToken, source.CreatedAt.Unix(), source.UpdatedAt.Unix(),
 	)
 	if err != nil {
@@ -117,7 +117,7 @@ func (r *SourceRepo) Update(ctx context.Context, source domain.Source) error {
 			enabled = ?, index_frequency_seconds = ?, last_indexed_at = ?, cookie_behavior = ?,
 			download_cutoff = ?, title_filter_pattern = ?, shorts_rule = ?, livestreams_rule = ?,
 			retention_after_seconds = ?, cutoff_window_seconds = ?,
-			description_cleanup = ?, description_strip_patterns = ?, updated_at = ?
+			description_cleanup = ?, description_strip_patterns = ?, content_rating = ?, updated_at = ?
 		 WHERE id = ?`,
 		source.Name, source.URL, source.CollectionType, source.MediaProfileID,
 		boolToInt(source.Enabled), toDurationSeconds(source.IndexFrequency),
@@ -125,7 +125,7 @@ func (r *SourceRepo) Update(ctx context.Context, source domain.Source) error {
 		toNullUnix(source.DownloadCutoff), source.TitleFilterPattern,
 		source.ShortsRule, source.LivestreamsRule,
 		toDurationSeconds(source.RetentionAfter), toDurationSeconds(source.CutoffWindow),
-		source.DescriptionCleanup.Effective(), patterns,
+		source.DescriptionCleanup.Effective(), patterns, source.ContentRating,
 		source.UpdatedAt.Unix(),
 		source.ID,
 	); err != nil {
@@ -202,7 +202,8 @@ func scanSource(row rowScanner) (domain.Source, error) {
 		&source.MediaProfileID, &enabled, &indexFreq, &lastIndexed,
 		&source.CookieBehavior, &downloadCutoff, &source.TitleFilterPattern,
 		&source.ShortsRule, &source.LivestreamsRule, &retention,
-		&cutoffWindow, &source.DescriptionCleanup, &patterns, &source.FeedToken, &createdAt, &updatedAt,
+		&cutoffWindow, &source.DescriptionCleanup, &patterns, &source.ContentRating,
+		&source.FeedToken, &createdAt, &updatedAt,
 	); err != nil {
 		return domain.Source{}, err
 	}

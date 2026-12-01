@@ -93,7 +93,7 @@ func (s *Service) refreshSourceSidecars(ctx context.Context, source domain.Sourc
 			continue
 		}
 		downloaded++
-		changed, err := s.deps.Metadata.WriteFor(ctx, media.FilePath, s.forOutput(ctx, source, media, budget), source.Name, profile.MetadataFormat)
+		changed, err := s.deps.Metadata.WriteFor(ctx, media.FilePath, s.forOutput(ctx, source, media, budget), source.ShowInfo(), profile.MetadataFormat)
 		if err != nil {
 			slog.WarnContext(ctx, "could not refresh metadata sidecar",
 				"media_id", media.ID, "path", media.FilePath, "error", err)

@@ -182,6 +182,7 @@ func buildService(cfg config.Config, db *store.DB, hub *events.Hub, clock jobs.C
 		JobRetention: cfg.JobRetention,
 		Cleaner:      descclean.NewCleaner(),
 		History:      db.Media(),
+		Duplicates:   db.Media(),
 	})
 }
 

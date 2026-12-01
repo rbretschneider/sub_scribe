@@ -31,6 +31,7 @@ const (
 
 	fieldDescriptionCleanup = "description_cleanup"
 	fieldStripPatterns      = "description_strip_patterns"
+	fieldContentRating      = "content_rating"
 )
 
 // hoursPerDayDuration converts a whole-day count into a duration.
@@ -59,6 +60,8 @@ type sourceFormValues struct {
 	// pattern per line.
 	DescriptionCleanup string
 	StripPatterns      string
+	// ContentRating is the parental-guidance rating ("TV-MA"); empty means none.
+	ContentRating string
 }
 
 // fromSource maps a persisted source back onto raw form values so the edit form
@@ -82,6 +85,7 @@ func fromSource(source domain.Source) sourceFormValues {
 
 		DescriptionCleanup: string(source.DescriptionCleanup.Effective()),
 		StripPatterns:      strings.Join(source.DescriptionStripPatterns, "\n"),
+		ContentRating:      source.ContentRating,
 	}
 }
 
@@ -153,6 +157,7 @@ func readFormValues(r *http.Request) sourceFormValues {
 
 		DescriptionCleanup: r.PostFormValue(fieldDescriptionCleanup),
 		StripPatterns:      r.PostFormValue(fieldStripPatterns),
+		ContentRating:      r.PostFormValue(fieldContentRating),
 	}
 }
 
@@ -174,6 +179,7 @@ func (v sourceFormValues) toInput() (library.AddSourceInput, error) {
 	builder.setRetention(v.RetentionPreset, v.RetentionDays)
 	builder.setDescriptionCleanup(v.DescriptionCleanup)
 	builder.setStripPatterns(v.StripPatterns)
+	builder.setContentRating(v.ContentRating)
 	return builder.input, builder.err
 }
 
@@ -215,6 +221,15 @@ func (b *inputBuilder) setCollectionType(value string) {
 		return
 	}
 	b.input.CollectionType = collectionType
+}
+
+func (b *inputBuilder) setContentRating(value string) {
+	if b.err != nil {
+		return
+	}
+	// Length is re-checked by the service; trimming here keeps the stored and
+	// re-rendered value identical to what validation saw.
+	b.input.ContentRating = strings.TrimSpace(value)
 }
 
 func (b *inputBuilder) setProfileID(value string) {

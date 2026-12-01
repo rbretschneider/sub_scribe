@@ -31,16 +31,17 @@ func NewWriter() *Writer {
 }
 
 // WriteFor builds the NFO for media in the requested format and writes it beside
-// mediaFilePath, replacing that path's extension with ".nfo". sourceName is
-// recorded as the studio. The context is honoured before performing the write.
-func (w *Writer) WriteFor(ctx context.Context, mediaFilePath string, media domain.Media, sourceName string, format domain.MetadataFormat) (bool, error) {
+// mediaFilePath, replacing that path's extension with ".nfo". The show's name is
+// recorded as the studio and its content rating as the parental-guidance
+// rating. The context is honoured before performing the write.
+func (w *Writer) WriteFor(ctx context.Context, mediaFilePath string, media domain.Media, show domain.ShowInfo, format domain.MetadataFormat) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("write nfo for %q: %w", mediaFilePath, err)
 	}
 	// The numbering comes from the file name so the two can never contradict
 	// each other; when the name carries no token, the NFO simply omits it.
 	numbering, _ := ParseSeasonEpisode(mediaFilePath)
-	body, err := BuildNFO(media, sourceName, format, numbering)
+	body, err := BuildNFO(media, show, format, numbering)
 	if err != nil {
 		return false, fmt.Errorf("write nfo for %q: %w", mediaFilePath, err)
 	}
@@ -74,11 +75,11 @@ const showNFOName = "tvshow.nfo"
 // It rewrites the file only when the content would change. The file is tiny, but
 // touching it on every download would restamp its modification time and invite
 // the media server to rescan the series each time.
-func (w *Writer) WriteShow(ctx context.Context, showDir, name, url string) (bool, error) {
+func (w *Writer) WriteShow(ctx context.Context, showDir string, show domain.ShowInfo, url string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("write show nfo in %q: %w", showDir, err)
 	}
-	body, err := BuildShowNFO(name, url)
+	body, err := BuildShowNFO(show, url)
 	if err != nil {
 		return false, fmt.Errorf("write show nfo in %q: %w", showDir, err)
 	}

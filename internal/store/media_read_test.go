@@ -175,3 +175,34 @@ func TestListWithSourceSearchesTitlesAndScopesToASource(t *testing.T) {
 		t.Errorf("literal %% search = %+v, want only The 100%% Solution", literal)
 	}
 }
+
+func TestExistsByExternalIDLooksAcrossAllSources(t *testing.T) {
+	db := openTestDB(t)
+	ctx := context.Background()
+	profile := seedProfile(t, db)
+	first := seedSource(t, db, profile.ID, true, nil)
+	second := seedSource(t, db, profile.ID, true, nil)
+
+	const url = "https://www.ewuplus.com/videos/110326-cross-listed"
+	if _, err := db.Media().Upsert(ctx, domain.Media{
+		SourceID: first.ID, ExternalID: url, Status: domain.MediaPending,
+		CreatedAt: unixTime(1_700_000_200), UpdatedAt: unixTime(1_700_000_200),
+	}); err != nil {
+		t.Fatalf("seed media: %v", err)
+	}
+
+	exists, err := db.Media().ExistsByExternalID(ctx, url)
+	if err != nil {
+		t.Fatalf("ExistsByExternalID: %v", err)
+	}
+	if !exists {
+		t.Error("expected the id to be found regardless of source")
+	}
+	// The per-source check still scopes to its own source.
+	if ownedBySecond, _ := db.Media().ExistsBySource(ctx, second.ID, url); ownedBySecond {
+		t.Error("ExistsBySource must stay scoped to one source")
+	}
+	if missing, _ := db.Media().ExistsByExternalID(ctx, "https://www.ewuplus.com/videos/absent"); missing {
+		t.Error("an unknown id must not be reported as existing")
+	}
+}

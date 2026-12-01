@@ -202,6 +202,10 @@ type AddSourceInput struct {
 	// DescriptionStripPatterns are the user's regular expressions, validated and
 	// normalised by the service before they are stored.
 	DescriptionStripPatterns []string
+
+	// ContentRating is the parental-guidance rating (e.g. "TV-MA") the source's
+	// metadata declares; empty declares none.
+	ContentRating string
 }
 
 // SidecarRefresher rewrites one source's metadata files and feed from the

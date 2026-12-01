@@ -118,6 +118,16 @@
   </div>
 
   <div class="field">
+    <label for="content_rating">Content rating <span class="optional">(optional)</span></label>
+    <input id="content_rating" name="content_rating" type="text" autocomplete="off" maxlength="20"
+           value="{{.Values.ContentRating}}" placeholder="e.g. TV-MA">
+    <p class="field-hint">Written into this show's metadata so Plex and Jellyfin know its
+      parental rating. Set <code>TV-MA</code> for mature content and restricted (kids')
+      profiles will not see it — provided those profiles are limited by content rating
+      in your media server's settings.</p>
+  </div>
+
+  <div class="field">
     <label for="description_cleanup">Clean up descriptions</label>
     <select id="description_cleanup" name="description_cleanup">
       <option value="off" {{selected .Values.DescriptionCleanup "off"}}>Off — write descriptions as they are</option>

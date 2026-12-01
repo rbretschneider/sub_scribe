@@ -75,6 +75,17 @@ type MediaRepo interface {
 	StatsBySource(ctx context.Context) (map[int64]SourceStats, error)
 }
 
+// DuplicateIndex answers whether any source — not just one — already tracks an
+// external id. It exists for VHX sites, whose curated collections cross-list
+// the same video (an "exclusive" also appears in its category), and where the
+// external id is a canonical watch-page URL, making a cross-source match the
+// same video by construction. It is a separate, optional interface (like
+// ChannelHistory) so existing MediaRepo fakes keep compiling; without it,
+// cross-source deduplication is off. Implemented by the store's media repo.
+type DuplicateIndex interface {
+	ExistsByExternalID(ctx context.Context, externalID string) (bool, error)
+}
+
 // ChannelHistory reads the stored descriptions of one channel (uploader) across
 // the whole library, which is what the repetition layer of description cleanup
 // judges a paragraph against. Both methods count only non-empty descriptions and
@@ -113,11 +124,11 @@ type TaskEnqueuer interface {
 // reads as "re-examine this" — so a pass over the archive needs to know the
 // difference between having written and having changed something.
 type MetadataWriter interface {
-	WriteFor(ctx context.Context, mediaFilePath string, media domain.Media, sourceName string, format domain.MetadataFormat) (changed bool, err error)
+	WriteFor(ctx context.Context, mediaFilePath string, media domain.Media, show domain.ShowInfo, format domain.MetadataFormat) (changed bool, err error)
 	// WriteShow writes the series-level sidecar at a channel folder's root, which
 	// is what lets a media server identify the series from local data instead of
 	// matching the folder name against an online database.
-	WriteShow(ctx context.Context, showDir, name, url string) (changed bool, err error)
+	WriteShow(ctx context.Context, showDir string, show domain.ShowInfo, url string) (changed bool, err error)
 }
 
 // ArtworkWriter saves a source's channel imagery into its show folder, under the

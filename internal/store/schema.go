@@ -293,6 +293,20 @@ var migrations = []migration{
 		// count and fetch stay cheap however large the library grows.
 		stmt: `CREATE INDEX idx_media_uploader ON media(uploader) WHERE description <> ''`,
 	},
+	{
+		version: 26,
+		name:    "add_source_content_rating",
+		// The parental-guidance rating a source's sidecars declare (e.g. TV-MA).
+		stmt: `ALTER TABLE sources
+			ADD COLUMN content_rating TEXT NOT NULL DEFAULT ''`,
+	},
+	{
+		version: 27,
+		name:    "index_media_external_id",
+		// Cross-source duplicate checks look an item up by external id alone,
+		// which the UNIQUE(source_id, external_id) index cannot serve.
+		stmt: `CREATE INDEX idx_media_external_id ON media(external_id)`,
+	},
 }
 
 // backfillFeedTokens assigns a fresh random token to every source created

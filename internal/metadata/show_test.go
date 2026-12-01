@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"sub_scribe/internal/domain"
 )
 
 func TestParseSeasonEpisode(t *testing.T) {
@@ -54,7 +56,7 @@ func TestParseSeasonEpisode(t *testing.T) {
 // the sidecar rather than guessing from the filename. Without these elements the
 // episode has no place in the season and shows up as an unnamed extra.
 func TestEpisodeNFODeclaresItsNumbering(t *testing.T) {
-	body, err := BuildEpisodeNFO(sampleMedia(), "Chan", SeasonEpisode{Season: 2026, Episode: 72401})
+	body, err := BuildEpisodeNFO(sampleMedia(), domain.ShowInfo{Name: "Chan"}, SeasonEpisode{Season: 2026, Episode: 72401})
 	if err != nil {
 		t.Fatalf("BuildEpisodeNFO: %v", err)
 	}
@@ -68,7 +70,7 @@ func TestEpisodeNFODeclaresItsNumbering(t *testing.T) {
 // TestEpisodeNFOOmitsUnknownNumbering guards the other direction: a zero written
 // out as <season>0</season> is a claim, and a wrong one.
 func TestEpisodeNFOOmitsUnknownNumbering(t *testing.T) {
-	body, err := BuildEpisodeNFO(sampleMedia(), "Chan", SeasonEpisode{})
+	body, err := BuildEpisodeNFO(sampleMedia(), domain.ShowInfo{Name: "Chan"}, SeasonEpisode{})
 	if err != nil {
 		t.Fatalf("BuildEpisodeNFO: %v", err)
 	}
@@ -80,7 +82,7 @@ func TestEpisodeNFOOmitsUnknownNumbering(t *testing.T) {
 }
 
 func TestBuildShowNFONamesTheSeries(t *testing.T) {
-	body, err := BuildShowNFO("Channel 5 with Andrew Callaghan", "https://www.youtube.com/@Channel5YouTube")
+	body, err := BuildShowNFO(domain.ShowInfo{Name: "Channel 5 with Andrew Callaghan"}, "https://www.youtube.com/@Channel5YouTube")
 	if err != nil {
 		t.Fatalf("BuildShowNFO: %v", err)
 	}
@@ -103,7 +105,7 @@ func TestWriteShowCreatesTvshowNFOAtTheChannelRoot(t *testing.T) {
 	dir := t.TempDir()
 	writer := NewWriter()
 
-	if _, err := writer.WriteShow(context.Background(), dir, "Chan", "https://example.com/@chan"); err != nil {
+	if _, err := writer.WriteShow(context.Background(), dir, domain.ShowInfo{Name: "Chan"}, "https://example.com/@chan"); err != nil {
 		t.Fatalf("WriteShow: %v", err)
 	}
 
@@ -125,7 +127,7 @@ func TestWriteShowLeavesUnchangedFileAlone(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(dir, "tvshow.nfo")
 
-	if _, err := writer.WriteShow(ctx, dir, "Chan", "https://example.com/@chan"); err != nil {
+	if _, err := writer.WriteShow(ctx, dir, domain.ShowInfo{Name: "Chan"}, "https://example.com/@chan"); err != nil {
 		t.Fatalf("WriteShow: %v", err)
 	}
 	first, err := os.Stat(path)
@@ -133,7 +135,7 @@ func TestWriteShowLeavesUnchangedFileAlone(t *testing.T) {
 		t.Fatalf("stat: %v", err)
 	}
 
-	if _, err := writer.WriteShow(ctx, dir, "Chan", "https://example.com/@chan"); err != nil {
+	if _, err := writer.WriteShow(ctx, dir, domain.ShowInfo{Name: "Chan"}, "https://example.com/@chan"); err != nil {
 		t.Fatalf("WriteShow (second): %v", err)
 	}
 	second, err := os.Stat(path)
@@ -150,10 +152,10 @@ func TestWriteShowUpdatesWhenTheNameChanges(t *testing.T) {
 	writer := NewWriter()
 	ctx := context.Background()
 
-	if _, err := writer.WriteShow(ctx, dir, "Old Name", "https://example.com/@chan"); err != nil {
+	if _, err := writer.WriteShow(ctx, dir, domain.ShowInfo{Name: "Old Name"}, "https://example.com/@chan"); err != nil {
 		t.Fatalf("WriteShow: %v", err)
 	}
-	if _, err := writer.WriteShow(ctx, dir, "New Name", "https://example.com/@chan"); err != nil {
+	if _, err := writer.WriteShow(ctx, dir, domain.ShowInfo{Name: "New Name"}, "https://example.com/@chan"); err != nil {
 		t.Fatalf("WriteShow (renamed): %v", err)
 	}
 
@@ -173,7 +175,7 @@ func TestWriteForTakesNumberingFromTheFileName(t *testing.T) {
 		t.Fatalf("write media: %v", err)
 	}
 
-	if _, err := NewWriter().WriteFor(context.Background(), mediaPath, sampleMedia(), "Chan", ""); err != nil {
+	if _, err := NewWriter().WriteFor(context.Background(), mediaPath, sampleMedia(), domain.ShowInfo{Name: "Chan"}, ""); err != nil {
 		t.Fatalf("WriteFor: %v", err)
 	}
 

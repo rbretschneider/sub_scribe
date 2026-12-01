@@ -110,7 +110,7 @@ func (s *Service) refreshEpisodeMetadata(ctx context.Context, sourceID int64, re
 	if !ok {
 		return
 	}
-	if _, err := s.deps.Metadata.WriteFor(ctx, at, s.forOutput(ctx, source, media, nil), source.Name, profile.MetadataFormat); err != nil {
+	if _, err := s.deps.Metadata.WriteFor(ctx, at, s.forOutput(ctx, source, media, nil), source.ShowInfo(), profile.MetadataFormat); err != nil {
 		log.Printf("library: refresh metadata for %q: %v", at, err)
 	}
 }
