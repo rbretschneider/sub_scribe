@@ -211,7 +211,7 @@ func (b *inputBuilder) setCollectionType(value string) {
 	}
 	collectionType := domain.CollectionType(value)
 	if !collectionType.IsValid() {
-		b.err = errors.New("Please choose whether this is a channel or a playlist.")
+		b.err = errors.New("Please choose whether this is a channel, a playlist, or a VHX collection.")
 		return
 	}
 	b.input.CollectionType = collectionType

@@ -26,9 +26,11 @@
     <select id="collection_type" name="collection_type">
       <option value="channel" {{selected .Values.CollectionType "channel"}}>A whole channel — everything this creator posts</option>
       <option value="playlist" {{selected .Values.CollectionType "playlist"}}>A single playlist — one hand-picked list of videos</option>
+      <option value="vhx" {{selected .Values.CollectionType "vhx"}}>A VHX / Vimeo OTT collection — a category on a subscription site</option>
     </select>
     <p class="field-hint"><b>Channel:</b> one creator's whole catalog — the link looks like <code>youtube.com/@name</code>. Pick this to keep everything they post.<br>
-      <b>Playlist:</b> a specific list someone assembled — the link contains <code>list=</code>. Pick this to grab just that list.</p>
+      <b>Playlist:</b> a specific list someone assembled — the link contains <code>list=</code>. Pick this to grab just that list.<br>
+      <b>VHX collection:</b> a category page on a VHX-backed subscription site, like <code>ewuplus.com/ewu-plus-exclusive</code>. Needs the site's login configured on the server.</p>
   </div>
 
   <div class="field">

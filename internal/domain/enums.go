@@ -17,14 +17,18 @@ const (
 	// individual videos the user pasted rather than a remote collection. There
 	// is nothing to scan, so the scheduler never indexes it.
 	CollectionSingles CollectionType = "singles"
+	// CollectionVHX is a collection page on a VHX-backed (Vimeo OTT) subscription
+	// site, such as an EWU Plus category. Its items are enumerated by scraping the
+	// site's collection pages rather than by yt-dlp, and its media are identified
+	// by their watch-page URLs rather than YouTube video ids.
+	CollectionVHX CollectionType = "vhx"
 )
 
-// IsValid reports whether the collection type is a recognized value.
 // IsValid reports whether the collection type is one a user may create a
 // source with. CollectionSingles is deliberately not included: the singles
 // bucket is created and managed by the app, never submitted through a form.
 func (c CollectionType) IsValid() bool {
-	return c == CollectionChannel || c == CollectionPlaylist
+	return c == CollectionChannel || c == CollectionPlaylist || c == CollectionVHX
 }
 
 // MediaKind selects whether a Source downloads full video or extracts audio only.

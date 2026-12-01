@@ -479,8 +479,10 @@ func collectionTypeFor(value string) (domain.CollectionType, error) {
 		return domain.CollectionChannel, nil
 	case "playlist":
 		return domain.CollectionPlaylist, nil
+	case "vhx":
+		return domain.CollectionVHX, nil
 	default:
-		return "", fmt.Errorf("unknown source type %q: use channel or playlist", value)
+		return "", fmt.Errorf("unknown source type %q: use channel, playlist, or vhx", value)
 	}
 }
 

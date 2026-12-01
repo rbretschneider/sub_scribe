@@ -265,6 +265,9 @@ func (s *Service) normalizeAndValidate(ctx context.Context, input AddSourceInput
 	if !input.CollectionType.IsValid() {
 		return input, fmt.Errorf("invalid collection type %q", input.CollectionType)
 	}
+	if input.CollectionType == domain.CollectionVHX {
+		input.URL = ensureHTTPSScheme(input.URL)
+	}
 	if !input.CookieBehavior.IsValid() {
 		return input, fmt.Errorf("invalid cookie behavior %q", input.CookieBehavior)
 	}
@@ -1360,6 +1363,17 @@ func (s *Service) cookieArgFor(source domain.Source) string {
 // so every consumer builds the same link.
 func mediaURLFor(_ domain.Source, media domain.Media) string {
 	return media.WatchURL()
+}
+
+// ensureHTTPSScheme prefixes https:// onto a URL written without a scheme.
+// NormalizeYouTubeURL does this only for YouTube hosts; a VHX collection link
+// lives on an arbitrary OTT domain, so the same convenience is applied here.
+func ensureHTTPSScheme(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.Contains(trimmed, "://") {
+		return trimmed
+	}
+	return "https://" + trimmed
 }
 
 // titleMatcher builds a predicate from a source's title-filter pattern. An empty
