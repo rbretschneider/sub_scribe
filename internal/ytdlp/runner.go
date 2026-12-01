@@ -36,6 +36,17 @@ var ErrAccessDenied = errors.New("ytdlp: provider denied access (HTTP 403)")
 // spending the task's retry budget. Wrapped errors carry yt-dlp's own wording.
 var ErrUnavailable = errors.New("ytdlp: item unavailable")
 
+// ErrDRMProtected reports that the item's stream is encrypted with DRM, so the
+// bytes cannot be decoded into a file no matter how the download is attempted.
+// It is distinct from ErrUnavailable — the provider is serving the item, and the
+// account is entitled to watch it — but the outcome is the same for an archiver:
+// retrying cannot help, and circumventing the DRM is out of scope. It is kept
+// separate so a DRM-protected item is counted and shown as exactly that, rather
+// than lumped in with private or removed videos. On a VHX subscription site DRM
+// is applied per-video, so some of a collection archive cleanly while others do
+// not. Wrapped errors carry yt-dlp's own wording.
+var ErrDRMProtected = errors.New("ytdlp: item is DRM protected")
+
 // IndexEntry is one item discovered while indexing a source's collection. It maps
 // directly onto domain.MediaMetadata at the service layer; keeping a dedicated
 // DTO here stops domain types from leaking yt-dlp's JSON shape.

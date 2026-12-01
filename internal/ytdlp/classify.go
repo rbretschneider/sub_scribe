@@ -26,6 +26,17 @@ var unavailableMarkers = []string{
 	"members-only content",
 }
 
+// drmMarkers are fragments of yt-dlp's output that mean the item's stream is
+// DRM-encrypted. Matched case-insensitively. Like unavailableMarkers these are
+// permanent for an archiver — the bytes cannot be turned into a playable file —
+// so they are surfaced as ErrDRMProtected and the item is settled rather than
+// retried. yt-dlp phrases it "This format is DRM protected".
+var drmMarkers = []string{
+	"drm protected",
+	"drm-protected",
+	"this video is drm",
+}
+
 // throttledMarkers are fragments of yt-dlp's output that mean the provider is
 // rate-limiting or bot-checking this client. Unlike unavailableMarkers these are
 // about us, not the video: hammering on regardless is what escalates a temporary
@@ -61,6 +72,9 @@ func classifyError(err error, stderr string) error {
 	if reason, ok := matchMarker(stderr, throttledMarkers); ok {
 		return fmt.Errorf("%w (%s): %w", ErrThrottled, reason, err)
 	}
+	if reason, ok := matchMarker(stderr, drmMarkers); ok {
+		return fmt.Errorf("%w (%s): %w", ErrDRMProtected, reason, err)
+	}
 	if reason, ok := unavailableReason(stderr); ok {
 		return fmt.Errorf("%w (%s): %w", ErrUnavailable, reason, err)
 	}
@@ -76,6 +90,9 @@ func classifyError(err error, stderr string) error {
 // client selection tends to fix.
 func shouldRetryWithFallbackClient(stderr string) bool {
 	if _, ok := matchMarker(stderr, throttledMarkers); ok {
+		return false
+	}
+	if _, ok := matchMarker(stderr, drmMarkers); ok {
 		return false
 	}
 	if _, ok := unavailableReason(stderr); ok {
