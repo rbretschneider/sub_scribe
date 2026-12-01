@@ -38,6 +38,7 @@ import (
 	"sub_scribe/internal/sponsorblock"
 	"sub_scribe/internal/store"
 	"sub_scribe/internal/tasks"
+	"sub_scribe/internal/vhx"
 	"sub_scribe/internal/web"
 	"sub_scribe/internal/ytdlp"
 )
@@ -164,7 +165,7 @@ func buildService(cfg config.Config, db *store.DB, hub *events.Hub, clock jobs.C
 		Profiles:     db.Profiles(),
 		Tasks:        db.Tasks(),
 		Queue:        db.Tasks(),
-		Runner:       ytdlp.NewExecRunner(cfg.YtDlpPath, cfg.POTProviderURL, throttleFor(cfg)),
+		Runner:       buildRunner(cfg),
 		DownloadPace: downloadPacerFor(cfg),
 		Naming:       naming.NewRenderer(),
 		Metadata:     metadata.NewWriter(),
@@ -181,7 +182,30 @@ func buildService(cfg config.Config, db *store.DB, hub *events.Hub, clock jobs.C
 		JobRetention: cfg.JobRetention,
 		Cleaner:      descclean.NewCleaner(),
 		History:      db.Media(),
+		Duplicates:   db.Media(),
 	})
+}
+
+// buildRunner assembles the provider boundary: the yt-dlp runner serves
+// everything by default, and each configured VHX site is routed to its own
+// scraping-and-session runner (which still delegates the actual download to
+// yt-dlp). With no VHX sites configured, the dispatch collapses to a pass-through.
+func buildRunner(cfg config.Config) ytdlp.Runner {
+	execRunner := ytdlp.NewExecRunner(cfg.YtDlpPath, cfg.POTProviderURL, throttleFor(cfg))
+	if len(cfg.VHXSites) == 0 {
+		return execRunner
+	}
+	dispatch := vhx.NewDispatch(execRunner)
+	for _, site := range cfg.VHXSites {
+		session, err := vhx.NewSession("https://"+site.Host,
+			vhx.Credentials{Email: site.Email, Password: site.Password},
+			cfg.VHXCookieFileFor(site), nil)
+		if err != nil {
+			log.Fatalf("configure VHX site %s: %v", site.Host, err)
+		}
+		dispatch.Register(site.Host, vhx.NewRunner(session, vhx.NewCatalog(nil), execRunner))
+	}
+	return dispatch
 }
 
 // throttleFor converts the resolved pacing configuration into the downloader's

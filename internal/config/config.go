@@ -46,6 +46,12 @@ const (
 	// envMCPToken, when set, enables the MCP server at /mcp with this bearer
 	// token as its secret. Unset leaves the endpoint off entirely.
 	envMCPToken = "SUBSCRIBE_MCP_TOKEN"
+	// envVHX* configure one VHX-backed (Vimeo OTT) subscription site, such as
+	// EWU Plus, and the login its downloads use. All three are set together or
+	// not at all.
+	envVHXHost     = "SUBSCRIBE_VHX_HOST"
+	envVHXEmail    = "SUBSCRIBE_VHX_EMAIL"
+	envVHXPassword = "SUBSCRIBE_VHX_PASSWORD"
 
 	// Throttle settings. All are expressed in seconds except the rate limit,
 	// which takes yt-dlp's own notation. Setting any of them to 0 turns that
@@ -165,6 +171,27 @@ type Config struct {
 	// Throttle paces every call to the provider. See the defaults above for why
 	// it is on by default.
 	Throttle Throttle
+
+	// VHXSites are the VHX-backed (Vimeo OTT) subscription sites this instance
+	// can archive, each with the login that downloads require. Empty means VHX
+	// support is dormant.
+	VHXSites []VHXSite
+}
+
+// VHXSite is one configured VHX-backed site and its login. The credentials
+// live only in the environment and this struct; what is persisted to disk is
+// the session cookie they earn.
+type VHXSite struct {
+	// Host is the site's hostname, e.g. "www.ewuplus.com".
+	Host     string
+	Email    string
+	Password string
+}
+
+// VHXCookieFileFor derives where a VHX site's session cookies are persisted
+// under the data directory.
+func (c Config) VHXCookieFileFor(site VHXSite) string {
+	return joinPath(c.DataDir, "vhx_"+strings.ReplaceAll(site.Host, ":", "_")+"_cookies.txt")
 }
 
 // OIDC is the resolved single-sign-on configuration. Either all three
@@ -271,7 +298,52 @@ func Load(getenv func(key string) string) (Config, error) {
 
 	cfg.MCPToken = strings.TrimSpace(getenv(envMCPToken))
 
+	vhxSites, err := loadVHXSites(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.VHXSites = vhxSites
+
 	return cfg, nil
+}
+
+// loadVHXSites resolves the VHX site settings. Like basic auth and OIDC, the
+// triple is all-or-nothing: a host without credentials would index but fail
+// every download with a confusing yt-dlp error, so it fails loudly at startup
+// instead. The host is stored bare (no scheme), tolerating a pasted URL.
+func loadVHXSites(getenv func(key string) string) ([]VHXSite, error) {
+	site := VHXSite{
+		Host:     normalizeVHXHost(getenv(envVHXHost)),
+		Email:    strings.TrimSpace(getenv(envVHXEmail)),
+		Password: getenv(envVHXPassword),
+	}
+	set := 0
+	for _, value := range []string{site.Host, site.Email, site.Password} {
+		if value != "" {
+			set++
+		}
+	}
+	switch set {
+	case 0:
+		return nil, nil
+	case 3:
+		return []VHXSite{site}, nil
+	default:
+		return nil, fmt.Errorf("config: %s, %s and %s must be set together or not at all",
+			envVHXHost, envVHXEmail, envVHXPassword)
+	}
+}
+
+// normalizeVHXHost reduces a configured host to its bare hostname[:port],
+// accepting either "www.ewuplus.com" or a pasted "https://www.ewuplus.com/...".
+func normalizeVHXHost(raw string) string {
+	host := strings.TrimSpace(raw)
+	host = strings.TrimPrefix(host, "https://")
+	host = strings.TrimPrefix(host, "http://")
+	if i := strings.IndexAny(host, "/?#"); i >= 0 {
+		host = host[:i]
+	}
+	return strings.ToLower(host)
 }
 
 // loadOIDC resolves the SSO settings, extending the basic-auth precedent to a

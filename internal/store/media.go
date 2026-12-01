@@ -170,6 +170,22 @@ func (r *MediaRepo) ExistsBySource(ctx context.Context, sourceID int64, external
 	return exists != 0, nil
 }
 
+// ExistsByExternalID reports whether any source tracks the external id. It
+// backs the cross-source duplicate check for VHX sites, whose collections
+// cross-list the same video; the id there is a canonical watch-page URL, so a
+// match across sources is the same video, never a coincidence.
+func (r *MediaRepo) ExistsByExternalID(ctx context.Context, externalID string) (bool, error) {
+	var exists int
+	err := r.sql.QueryRowContext(ctx,
+		`SELECT EXISTS(SELECT 1 FROM media WHERE external_id = ?)`,
+		externalID,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("store: exists media by external id: %w", err)
+	}
+	return exists != 0, nil
+}
+
 // ListBySource returns every media item for a source ordered by id.
 func (r *MediaRepo) ListBySource(ctx context.Context, sourceID int64) ([]domain.Media, error) {
 	rows, err := r.sql.QueryContext(ctx,

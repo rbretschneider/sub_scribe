@@ -51,6 +51,11 @@ type Source struct {
 	// the descclean package, not here.
 	DescriptionStripPatterns []string
 
+	// ContentRating, when set, is the parental-guidance rating (e.g. "TV-MA")
+	// written into the source's show and episode metadata, so a media server's
+	// restricted profiles exclude it. Empty writes no rating.
+	ContentRating string
+
 	// FeedToken is the capability secret in the source's podcast feed URL
 	// (/feeds/{id}?t=token). Podcast apps cannot log in through a browser SSO
 	// flow, so the token in the URL is what authorizes them when the UI is
@@ -64,6 +69,18 @@ type Source struct {
 // CleansDescriptions reports whether description cleanup is switched on.
 func (s Source) CleansDescriptions() bool {
 	return s.DescriptionCleanup == DescriptionCleanupOn
+}
+
+// ShowInfo is how a source presents as a series to metadata writers: its
+// display name plus the parental rating its sidecars should declare.
+type ShowInfo struct {
+	Name          string
+	ContentRating string
+}
+
+// ShowInfo returns the source's series-level presentation.
+func (s Source) ShowInfo() ShowInfo {
+	return ShowInfo{Name: s.Name, ContentRating: s.ContentRating}
 }
 
 // feedTokenBytes sizes the feed token: 16 random bytes (128 bits) rendered as

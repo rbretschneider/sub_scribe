@@ -80,6 +80,13 @@ services:
       SUBSCRIBE_OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
       SUBSCRIBE_OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
       # SUBSCRIBE_OIDC_BUTTON_LABEL: "Sign in with authentik"  # login button text
+      # A VHX-backed (Vimeo OTT) subscription site to archive, e.g. EWU Plus.
+      # All three must be set together; values are bridged from .env so the
+      # password never lives in this file. See "VHX / Vimeo OTT sites" in the
+      # README.
+      SUBSCRIBE_VHX_HOST: ${VHX_HOST:-}
+      SUBSCRIBE_VHX_EMAIL: ${VHX_EMAIL:-}
+      SUBSCRIBE_VHX_PASSWORD: ${VHX_PASSWORD:-}
     depends_on:
       - pot-provider
     restart: unless-stopped

@@ -33,6 +33,11 @@ const defaultIndexFrequency = 6 * time.Hour
 // name may be blank: it is auto-filled from the channel name on first index.
 var errURLRequired = errors.New("source url must not be empty")
 
+// maxContentRatingLength bounds a source's content rating. Real ratings are
+// short codes ("TV-MA", "FSK 18"); anything longer is a paste mistake that
+// would end up rendered inside every sidecar.
+const maxContentRatingLength = 20
+
 // Deps bundles the collaborators the Service needs. Every field is an interface
 // (or a stateless value type) so the core depends on abstractions and each
 // collaborator can be replaced with a fake in tests.
@@ -70,6 +75,10 @@ type Deps struct {
 	// History supplies a channel's stored descriptions to the repetition layer.
 	// Nil switches that layer off; the other layers still run.
 	History ChannelHistory
+	// Duplicates answers whether any source already tracks an external id, which
+	// is what keeps a video cross-listed in several VHX collections from being
+	// downloaded once per collection. Nil switches the check off.
+	Duplicates DuplicateIndex
 	// BatchBudget and PreviewBudget bound cleaning time for one batch of writes
 	// and for one detail-page preview. Zero uses the defaults.
 	BatchBudget   time.Duration
@@ -162,7 +171,7 @@ func (s *Service) UpdateSource(ctx context.Context, id int64, input AddSourceInp
 	if err := s.deps.Sources.Update(ctx, source); err != nil {
 		return domain.Source{}, fmt.Errorf("update source: %w", err)
 	}
-	if descriptionSettingsChanged(existing, source) {
+	if descriptionSettingsChanged(existing, source) || existing.ContentRating != source.ContentRating {
 		s.requestSidecarRefresh(ctx, source.ID)
 	}
 	return source, nil
@@ -248,6 +257,8 @@ func sourceFromInput(input AddSourceInput, now time.Time) domain.Source {
 		DescriptionCleanup:       input.DescriptionCleanup,
 		DescriptionStripPatterns: input.DescriptionStripPatterns,
 
+		ContentRating: input.ContentRating,
+
 		CreatedAt: now,
 		UpdatedAt: now,
 	}
@@ -264,6 +275,9 @@ func (s *Service) normalizeAndValidate(ctx context.Context, input AddSourceInput
 	input.URL = domain.NormalizeYouTubeURL(input.URL)
 	if !input.CollectionType.IsValid() {
 		return input, fmt.Errorf("invalid collection type %q", input.CollectionType)
+	}
+	if input.CollectionType == domain.CollectionVHX {
+		input.URL = ensureHTTPSScheme(input.URL)
 	}
 	if !input.CookieBehavior.IsValid() {
 		return input, fmt.Errorf("invalid cookie behavior %q", input.CookieBehavior)
@@ -289,6 +303,10 @@ func (s *Service) normalizeAndValidate(ctx context.Context, input AddSourceInput
 		if _, err := regexp.Compile(input.TitleFilterPattern); err != nil {
 			return input, fmt.Errorf("invalid title filter pattern: %w", err)
 		}
+	}
+	input.ContentRating = strings.TrimSpace(input.ContentRating)
+	if len(input.ContentRating) > maxContentRatingLength {
+		return input, fmt.Errorf("content rating is too long (over %d characters)", maxContentRatingLength)
 	}
 	if input.DescriptionCleanup == "" {
 		input.DescriptionCleanup = domain.DescriptionCleanupOff
@@ -643,6 +661,11 @@ func (s *Service) recordIndexedEntries(ctx context.Context, source domain.Source
 			}
 			continue
 		}
+		if claimed, err := s.claimedByAnotherSource(ctx, source, entry.ExternalID); err != nil {
+			return requeued, err
+		} else if claimed {
+			continue
+		}
 		fresh = append(fresh, domain.Media{
 			SourceID:   source.ID,
 			ExternalID: entry.ExternalID,
@@ -668,6 +691,28 @@ func (s *Service) recordIndexedEntries(ctx context.Context, source domain.Source
 		return requeued, fmt.Errorf("enqueue download tasks: %w", err)
 	}
 	return requeued + len(ids), nil
+}
+
+// claimedByAnotherSource reports whether a VHX entry already belongs to a
+// different source. VHX collections are curated and cross-list the same video
+// — an "exclusive" also appears in its category collection — and because a VHX
+// external id is the video's canonical watch-page URL, an id seen under any
+// source is the same video. First source to index it keeps it, so the order
+// sources are added in decides which show a cross-listed video lands under.
+// The check is VHX-only: YouTube ids are only unique per provider namespace,
+// and a channel plus a playlist of that channel deliberately archive the same
+// video twice today.
+func (s *Service) claimedByAnotherSource(ctx context.Context, source domain.Source, externalID string) (bool, error) {
+	if s.deps.Duplicates == nil || source.CollectionType != domain.CollectionVHX {
+		return false, nil
+	}
+	// The caller has already ruled out this source's own items, so any hit here
+	// is another source's claim.
+	claimed, err := s.deps.Duplicates.ExistsByExternalID(ctx, externalID)
+	if err != nil {
+		return false, fmt.Errorf("check cross-source duplicate: %w", err)
+	}
+	return claimed, nil
 }
 
 // existingByExternalID loads a source's known items keyed by external id, so a
@@ -1143,7 +1188,7 @@ func (s *Service) recordDownloadFailure(ctx context.Context, mediaID int64, medi
 // Failures here are logged but do not fail the download, which already succeeded.
 func (s *Service) finalizeDownload(ctx context.Context, source domain.Source, media domain.Media, filePath string, profile domain.MediaProfile) {
 	// forOutput hands the writers a copy; the stored description is never changed.
-	if _, err := s.deps.Metadata.WriteFor(ctx, filePath, s.forOutput(ctx, source, media, nil), source.Name, profile.MetadataFormat); err != nil {
+	if _, err := s.deps.Metadata.WriteFor(ctx, filePath, s.forOutput(ctx, source, media, nil), source.ShowInfo(), profile.MetadataFormat); err != nil {
 		log.Printf("library: write metadata for %q: %v", filePath, err)
 	}
 	s.writeShowSidecars(ctx, source, filePath, profile)
@@ -1179,7 +1224,7 @@ func (s *Service) writeShowSidecars(ctx context.Context, source domain.Source, f
 	if !ok {
 		return
 	}
-	if _, err := s.deps.Metadata.WriteShow(ctx, showDir, source.Name, source.URL); err != nil {
+	if _, err := s.deps.Metadata.WriteShow(ctx, showDir, source.ShowInfo(), source.URL); err != nil {
 		log.Printf("library: write show metadata in %q: %v", showDir, err)
 	}
 	s.writeShowArtwork(ctx, source, showDir)
@@ -1360,6 +1405,17 @@ func (s *Service) cookieArgFor(source domain.Source) string {
 // so every consumer builds the same link.
 func mediaURLFor(_ domain.Source, media domain.Media) string {
 	return media.WatchURL()
+}
+
+// ensureHTTPSScheme prefixes https:// onto a URL written without a scheme.
+// NormalizeYouTubeURL does this only for YouTube hosts; a VHX collection link
+// lives on an arbitrary OTT domain, so the same convenience is applied here.
+func ensureHTTPSScheme(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if strings.Contains(trimmed, "://") {
+		return trimmed
+	}
+	return "https://" + trimmed
 }
 
 // titleMatcher builds a predicate from a source's title-filter pattern. An empty

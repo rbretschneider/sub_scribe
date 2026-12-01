@@ -18,6 +18,9 @@ func TestWatchURLBuildsTheWatchPageOrNothing(t *testing.T) {
 	}{
 		{name: "a known id resolves to its watch page", externalID: "abc123", want: "https://www.youtube.com/watch?v=abc123"},
 		{name: "an unknown id yields no link", externalID: "", want: ""},
+		{name: "a URL-shaped id (a VHX item) passes through unchanged",
+			externalID: "https://www.ewuplus.com/videos/110326-vimeo-sandra-lemke",
+			want:       "https://www.ewuplus.com/videos/110326-vimeo-sandra-lemke"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -29,6 +32,23 @@ func TestWatchURLBuildsTheWatchPageOrNothing(t *testing.T) {
 				t.Errorf("Media.WatchURL() = %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestFilenameSafeIDReducesURLsToTheirSlug(t *testing.T) {
+	tests := []struct {
+		externalID string
+		want       string
+	}{
+		{"dQw4w9WgXcQ", "dQw4w9WgXcQ"},
+		{"https://www.ewuplus.com/videos/110326-vimeo-sandra-lemke", "110326-vimeo-sandra-lemke"},
+		{"https://www.ewuplus.com/videos/110326-vimeo-sandra-lemke/", "110326-vimeo-sandra-lemke"},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := FilenameSafeID(tt.externalID); got != tt.want {
+			t.Errorf("FilenameSafeID(%q) = %q, want %q", tt.externalID, got, tt.want)
+		}
 	}
 }
 

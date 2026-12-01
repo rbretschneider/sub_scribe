@@ -942,7 +942,7 @@ type fakeMetadataWriter struct {
 	err          error
 }
 
-func (w *fakeMetadataWriter) WriteFor(_ context.Context, _ string, _ domain.Media, _ string, format domain.MetadataFormat) (bool, error) {
+func (w *fakeMetadataWriter) WriteFor(_ context.Context, _ string, _ domain.Media, _ domain.ShowInfo, format domain.MetadataFormat) (bool, error) {
 	w.calls++
 	w.lastFormat = format
 	return !w.unchanged, w.err
@@ -1039,6 +1039,9 @@ type harness struct {
 	// pace, when set, is the download gate. Nil leaves downloads unpaced, which
 	// is what most tests want.
 	pace DownloadPacer
+	// duplicates, when set, is the cross-source duplicate index. Nil leaves the
+	// check off, which is what most tests want.
+	duplicates DuplicateIndex
 }
 
 func newHarness(t *testing.T) *harness {
@@ -1091,6 +1094,7 @@ func (h *harness) rebuildService() {
 		TempDir:      h.tempDir,
 		CookiesPath:  "",
 		JobRetention: h.retention,
+		Duplicates:   h.duplicates,
 	})
 }
 
@@ -1776,10 +1780,10 @@ func TestPacingDoesNotApplyToItemsBeingDiscarded(t *testing.T) {
 	}
 }
 
-func (w *fakeMetadataWriter) WriteShow(_ context.Context, showDir, name, _ string) (bool, error) {
+func (w *fakeMetadataWriter) WriteShow(_ context.Context, showDir string, show domain.ShowInfo, _ string) (bool, error) {
 	w.showCalls++
 	w.lastShowDir = showDir
-	w.lastShowName = name
+	w.lastShowName = show.Name
 	return true, nil
 }
 

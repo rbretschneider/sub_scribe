@@ -30,10 +30,13 @@ type episodeDetails struct {
 	Title   string   `xml:"title"`
 	// Season and Episode are omitted when unknown rather than written as zero,
 	// which a media server would read as a genuine "season 0, episode 0".
-	Season   int      `xml:"season,omitempty"`
-	Episode  int      `xml:"episode,omitempty"`
-	Plot     string   `xml:"plot"`
-	Aired    string   `xml:"aired"`
+	Season  int    `xml:"season,omitempty"`
+	Episode int    `xml:"episode,omitempty"`
+	Plot    string `xml:"plot"`
+	Aired   string `xml:"aired"`
+	// MPAA is the parental-guidance rating (e.g. "TV-MA"); media servers read
+	// it as the content rating that restricted profiles filter on.
+	MPAA     string   `xml:"mpaa,omitempty"`
 	Studio   string   `xml:"studio"`
 	UniqueID uniqueID `xml:"uniqueid"`
 	Runtime  int      `xml:"runtime"`
@@ -50,6 +53,7 @@ type tvShowDetails struct {
 	XMLName  xml.Name `xml:"tvshow"`
 	Title    string   `xml:"title"`
 	Plot     string   `xml:"plot,omitempty"`
+	MPAA     string   `xml:"mpaa,omitempty"`
 	Studio   string   `xml:"studio,omitempty"`
 	UniqueID uniqueID `xml:"uniqueid"`
 }
@@ -69,6 +73,7 @@ type movieDetails struct {
 	Plot      string   `xml:"plot"`
 	Year      int      `xml:"year"`
 	Premiered string   `xml:"premiered"`
+	MPAA      string   `xml:"mpaa,omitempty"`
 	Studio    string   `xml:"studio"`
 	UniqueID  uniqueID `xml:"uniqueid"`
 	Runtime   int      `xml:"runtime"`
@@ -77,24 +82,25 @@ type movieDetails struct {
 // BuildNFO renders media into the NFO document matching the given format. An
 // empty or unrecognized format falls back to the Jellyfin layout, since the
 // Kodi/Jellyfin NFO is the widely-read default.
-func BuildNFO(media domain.Media, sourceName string, format domain.MetadataFormat, numbering SeasonEpisode) ([]byte, error) {
+func BuildNFO(media domain.Media, show domain.ShowInfo, format domain.MetadataFormat, numbering SeasonEpisode) ([]byte, error) {
 	if format == domain.MetadataMovie {
-		return BuildMovieNFO(media, sourceName)
+		return BuildMovieNFO(media, show)
 	}
-	return BuildEpisodeNFO(media, sourceName, numbering)
+	return BuildEpisodeNFO(media, show, numbering)
 }
 
 // BuildEpisodeNFO renders media into a Kodi/Jellyfin-compatible
-// <episodedetails> XML document. sourceName becomes the <studio>. The returned
-// bytes carry the XML header and are safe to write directly to a .nfo file.
-func BuildEpisodeNFO(media domain.Media, sourceName string, numbering SeasonEpisode) ([]byte, error) {
-	details := newEpisodeDetails(media, sourceName, numbering)
+// <episodedetails> XML document. The show's name becomes the <studio> and its
+// content rating the <mpaa>. The returned bytes carry the XML header and are
+// safe to write directly to a .nfo file.
+func BuildEpisodeNFO(media domain.Media, show domain.ShowInfo, numbering SeasonEpisode) ([]byte, error) {
+	details := newEpisodeDetails(media, show, numbering)
 	return marshalNFO(details, "episode")
 }
 
 // BuildMovieNFO renders media into a Plex-compatible <movie> XML document.
-func BuildMovieNFO(media domain.Media, sourceName string) ([]byte, error) {
-	return marshalNFO(newMovieDetails(media, sourceName), "movie")
+func BuildMovieNFO(media domain.Media, show domain.ShowInfo) ([]byte, error) {
+	return marshalNFO(newMovieDetails(media, show), "movie")
 }
 
 // marshalNFO renders an NFO element to bytes with the XML header prepended.
@@ -107,21 +113,22 @@ func marshalNFO(details any, kind string) ([]byte, error) {
 }
 
 // newMovieDetails maps domain media onto the movie NFO element structure.
-func newMovieDetails(media domain.Media, sourceName string) movieDetails {
+func newMovieDetails(media domain.Media, show domain.ShowInfo) movieDetails {
 	meta := media.Metadata
 	return movieDetails{
 		Title:     meta.Title,
 		Plot:      plotFor(media),
 		Year:      meta.UploadDate.Year(),
 		Premiered: meta.UploadDate.Format(airedDateLayout),
-		Studio:    sourceName,
+		MPAA:      show.ContentRating,
+		Studio:    show.Name,
 		UniqueID:  uniqueID{Type: uniqueIDType, Value: media.ExternalID},
 		Runtime:   runtimeMinutes(meta.Duration),
 	}
 }
 
 // newEpisodeDetails maps domain media onto the NFO element structure.
-func newEpisodeDetails(media domain.Media, sourceName string, numbering SeasonEpisode) episodeDetails {
+func newEpisodeDetails(media domain.Media, show domain.ShowInfo, numbering SeasonEpisode) episodeDetails {
 	meta := media.Metadata
 	return episodeDetails{
 		Title:    meta.Title,
@@ -129,7 +136,8 @@ func newEpisodeDetails(media domain.Media, sourceName string, numbering SeasonEp
 		Episode:  numbering.Episode,
 		Plot:     plotFor(media),
 		Aired:    meta.UploadDate.Format(airedDateLayout),
-		Studio:   sourceName,
+		MPAA:     show.ContentRating,
+		Studio:   show.Name,
 		UniqueID: uniqueID{Type: uniqueIDType, Value: media.ExternalID},
 		Runtime:  runtimeMinutes(meta.Duration),
 	}
@@ -183,11 +191,12 @@ func ParseSeasonEpisode(name string) (SeasonEpisode, bool) {
 }
 
 // BuildShowNFO renders the series-level <tvshow> document for a channel.
-func BuildShowNFO(name, url string) ([]byte, error) {
+func BuildShowNFO(show domain.ShowInfo, url string) ([]byte, error) {
 	return marshalNFO(tvShowDetails{
-		Title:    name,
+		Title:    show.Name,
 		Plot:     url,
-		Studio:   name,
+		MPAA:     show.ContentRating,
+		Studio:   show.Name,
 		UniqueID: uniqueID{Type: uniqueIDType, Value: url},
 	}, "tvshow")
 }

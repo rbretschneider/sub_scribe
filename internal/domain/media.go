@@ -45,11 +45,39 @@ const youtubeWatchBase = "https://www.youtube.com/watch?v="
 // WatchURL returns the provider watch page for a video's external id, or empty
 // when the id is unknown. It is the single place a watch link is built, so the
 // UI, the downloader, and metadata files can never disagree about it.
+//
+// A VHX item's external id is already its full watch-page URL — a YouTube-style
+// id cannot locate a video on an arbitrary OTT site — so a URL-shaped id passes
+// through unchanged and everything else is treated as a YouTube video id.
 func WatchURL(externalID string) string {
 	if externalID == "" {
 		return ""
 	}
+	if IsURLExternalID(externalID) {
+		return externalID
+	}
 	return youtubeWatchBase + externalID
+}
+
+// IsURLExternalID reports whether an external id is a full watch-page URL
+// rather than a bare provider video id.
+func IsURLExternalID(externalID string) bool {
+	return strings.HasPrefix(externalID, "https://") || strings.HasPrefix(externalID, "http://")
+}
+
+// FilenameSafeID reduces an external id to a form usable inside a file name.
+// A bare video id is already safe; a URL-shaped id collapses to its last path
+// segment (the video's slug), because a full URL rendered into an {{ id }}
+// naming template would be mangled by path sanitization.
+func FilenameSafeID(externalID string) string {
+	if !IsURLExternalID(externalID) {
+		return externalID
+	}
+	trimmed := strings.TrimRight(externalID, "/")
+	if i := strings.LastIndex(trimmed, "/"); i >= 0 {
+		return trimmed[i+1:]
+	}
+	return trimmed
 }
 
 // WatchURL returns the provider watch page for this item, or empty when its

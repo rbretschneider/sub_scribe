@@ -473,6 +473,29 @@ All configuration is via environment variables (sensible defaults shown):
 | `SUBSCRIBE_DOWNLOAD_DELAY_MAX_SECONDS` | `720` | Upper bound of that interval |
 | `SUBSCRIBE_CALL_GAP_SECONDS` | `5` | Minimum spacing between yt-dlp launches, across all workers |
 | `SUBSCRIBE_RATE_LIMIT` | *(unlimited)* | Download bandwidth cap in yt-dlp notation, e.g. `4M` or `500K` |
+| `SUBSCRIBE_VHX_HOST` / `SUBSCRIBE_VHX_EMAIL` / `SUBSCRIBE_VHX_PASSWORD` | *(none)* | Set all three to archive a VHX-backed (Vimeo OTT) subscription site you pay for (see [VHX sites](#vhx--vimeo-ott-sites)) |
+
+## VHX / Vimeo OTT sites
+
+Some creators publish subscriber-only content on their own VHX-backed
+(Vimeo OTT) site — EWU Plus (`www.ewuplus.com`) is one. sub_scribe can archive
+such a site's collections alongside your YouTube sources:
+
+1. Configure the site and your login via `SUBSCRIBE_VHX_HOST`,
+   `SUBSCRIBE_VHX_EMAIL`, and `SUBSCRIBE_VHX_PASSWORD`. The password is used
+   only to sign in; what is stored on disk is the session cookie it earns
+   (`<data>/vhx_<host>_cookies.txt`), and sub_scribe signs in again by itself
+   whenever the site stops honoring it.
+2. Add a source whose URL is a collection page on the site (for example
+   `https://www.ewuplus.com/ewu-plus-exclusive`) with the type
+   **VHX / Vimeo OTT collection**.
+
+Episodes are named from the air date the site encodes in each video's URL slug
+(`110326-...` aired 2026-11-03), so the default Plex/Jellyfin season layout
+works unchanged. Indexing scrapes the public catalog pages and needs no login;
+only downloads use the signed-in session, and they ride yt-dlp's `vhx:embed`
+extractor. This only works for sites that do not enable DRM, and only for an
+account in good standing — keep the archive for personal use.
 
 ## Naming templates
 

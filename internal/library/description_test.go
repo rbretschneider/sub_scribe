@@ -35,7 +35,7 @@ type contentWriter struct {
 
 func newContentWriter() *contentWriter { return &contentWriter{written: map[string]string{}} }
 
-func (w *contentWriter) WriteFor(_ context.Context, path string, m domain.Media, _ string, _ domain.MetadataFormat) (bool, error) {
+func (w *contentWriter) WriteFor(_ context.Context, path string, m domain.Media, _ domain.ShowInfo, _ domain.MetadataFormat) (bool, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.writes++
@@ -47,7 +47,7 @@ func (w *contentWriter) WriteFor(_ context.Context, path string, m domain.Media,
 	return !seen || prev != m.Metadata.Description, nil
 }
 
-func (w *contentWriter) WriteShow(context.Context, string, string, string) (bool, error) {
+func (w *contentWriter) WriteShow(context.Context, string, domain.ShowInfo, string) (bool, error) {
 	return false, nil
 }
 

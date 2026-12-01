@@ -413,3 +413,46 @@ func TestLoadThrottleRejectsBadValues(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadVHXSiteTriple(t *testing.T) {
+	cfg, err := Load(fakeEnv(map[string]string{
+		"SUBSCRIBE_VHX_HOST":     "https://www.EWUplus.com/browse",
+		"SUBSCRIBE_VHX_EMAIL":    "user@example.com",
+		"SUBSCRIBE_VHX_PASSWORD": "secret",
+	}))
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	want := []VHXSite{{Host: "www.ewuplus.com", Email: "user@example.com", Password: "secret"}}
+	if !reflect.DeepEqual(cfg.VHXSites, want) {
+		t.Errorf("VHXSites = %+v, want %+v (host normalized from a pasted URL)", cfg.VHXSites, want)
+	}
+	if got := cfg.VHXCookieFileFor(cfg.VHXSites[0]); got != "/config/vhx_www.ewuplus.com_cookies.txt" {
+		t.Errorf("VHXCookieFileFor = %q", got)
+	}
+}
+
+func TestLoadVHXUnsetLeavesSupportDormant(t *testing.T) {
+	cfg, err := Load(fakeEnv(nil))
+	if err != nil {
+		t.Fatalf("Load returned error: %v", err)
+	}
+	if cfg.VHXSites != nil {
+		t.Errorf("VHXSites = %+v, want nil", cfg.VHXSites)
+	}
+}
+
+func TestLoadVHXRejectsPartialTriple(t *testing.T) {
+	tests := map[string]map[string]string{
+		"host only":        {"SUBSCRIBE_VHX_HOST": "www.ewuplus.com"},
+		"missing host":     {"SUBSCRIBE_VHX_EMAIL": "a@b.c", "SUBSCRIBE_VHX_PASSWORD": "x"},
+		"missing password": {"SUBSCRIBE_VHX_HOST": "www.ewuplus.com", "SUBSCRIBE_VHX_EMAIL": "a@b.c"},
+	}
+	for name, env := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load(fakeEnv(env)); err == nil {
+				t.Errorf("Load(%v) returned nil error, want a rejection", env)
+			}
+		})
+	}
+}

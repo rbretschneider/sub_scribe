@@ -59,11 +59,13 @@ type Context struct {
 }
 
 // NewContext builds a rendering context from a source name and a media item.
+// The external id is reduced to its filename-safe form here, because a VHX
+// item's id is a full watch-page URL that must never reach a path template.
 func NewContext(sourceName string, media domain.Media) Context {
 	return Context{
 		SourceName: sourceName,
 		Media:      media.Metadata,
-		ExternalID: media.ExternalID,
+		ExternalID: domain.FilenameSafeID(media.ExternalID),
 	}
 }
 
