@@ -196,6 +196,37 @@ func TestUnavailableMediaIsSettledNotRetried(t *testing.T) {
 	}
 }
 
+func TestDRMProtectedMediaIsSettledNotRetried(t *testing.T) {
+	// A DRM-protected VHX video (some of a paid collection are encrypted) must
+	// settle as unavailable on the first attempt, not burn the retry budget: no
+	// client can decrypt it, so a second try is wasted.
+	h := newHarness(t)
+	ctx := context.Background()
+	sourceID := h.seedSource(t)
+	mediaID := mustUpsertMedia(t, h, domain.Media{
+		SourceID:   sourceID,
+		ExternalID: "https://www.ewuplus.com/videos/040126-vimeo-charles-willis",
+		Status:     domain.MediaPending,
+		Metadata:   domain.MediaMetadata{Title: "DRM exclusive", UploadDate: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)},
+	})
+	h.runner.downloadErr = ytdlp.ErrDRMProtected
+
+	if err := h.svc.DownloadMedia(ctx, mediaID, firstAttempt); err != nil {
+		t.Fatalf("DownloadMedia returned %v, want nil so the task is not retried", err)
+	}
+
+	media, err := h.media.Get(ctx, mediaID)
+	if err != nil {
+		t.Fatalf("get media: %v", err)
+	}
+	if media.Status != domain.MediaUnavailable {
+		t.Errorf("status = %q, want %q", media.Status, domain.MediaUnavailable)
+	}
+	if media.LastError == "" {
+		t.Error("LastError is empty; the user needs to see that it was DRM-protected")
+	}
+}
+
 func TestUnavailableIsSettledWhereverItIsDiscovered(t *testing.T) {
 	// A members-only video is refused at the metadata lookup, before the download
 	// is ever attempted. That path must reach the same verdict as the download

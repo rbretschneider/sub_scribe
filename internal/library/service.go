@@ -1053,7 +1053,11 @@ func (s *Service) markSkipped(ctx context.Context, mediaID int64, media domain.M
 // the same way. Routing around it is how such a video ends up burning three
 // attempts and reporting a generic failure.
 func (s *Service) recordFailure(ctx context.Context, mediaID int64, media domain.Media, cause error, attempt jobs.Attempt, now time.Time) error {
-	if errors.Is(cause, ytdlp.ErrUnavailable) {
+	if errors.Is(cause, ytdlp.ErrUnavailable) || errors.Is(cause, ytdlp.ErrDRMProtected) {
+		// DRM is settled the same way as an unavailable item: the provider is
+		// serving it but the bytes cannot be turned into a file, so retrying only
+		// burns the budget. The stored cause keeps yt-dlp's "DRM protected" wording
+		// so the item reads as DRM-protected rather than merely missing.
 		return s.markUnavailable(ctx, mediaID, media, cause, now)
 	}
 	if errors.Is(cause, ytdlp.ErrThrottled) {

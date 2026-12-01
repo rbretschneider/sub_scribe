@@ -65,6 +65,57 @@ func TestClassifyErrorMarksPermanentFailures(t *testing.T) {
 	}
 }
 
+func TestClassifyErrorMarksDRM(t *testing.T) {
+	tests := []struct {
+		name    string
+		stderr  string
+		wantDRM bool
+	}{
+		{
+			name:    "the real VHX wording",
+			stderr:  "ERROR: This format is DRM protected; Try selecting another format with --format or add --check-formats to automatically fallback to the next best format",
+			wantDRM: true,
+		},
+		{
+			name:    "matching is case-insensitive",
+			stderr:  "ERROR: THIS VIDEO IS DRM ENCRYPTED",
+			wantDRM: true,
+		},
+		{
+			name:    "an ordinary failure is not DRM",
+			stderr:  "ERROR: unable to download video data: HTTP Error 500",
+			wantDRM: false,
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			cause := errors.New("exit status 1")
+			got := classifyError(cause, test.stderr)
+			if errors.Is(got, ErrDRMProtected) != test.wantDRM {
+				t.Fatalf("ErrDRMProtected = %v, want %v (err: %v)",
+					errors.Is(got, ErrDRMProtected), test.wantDRM, got)
+			}
+			// A DRM failure must not also read as a bare unavailable one, or the
+			// two reasons would compete for the stored message.
+			if test.wantDRM && errors.Is(got, ErrUnavailable) {
+				t.Errorf("DRM error should not also match ErrUnavailable: %v", got)
+			}
+			if !errors.Is(got, cause) {
+				t.Errorf("classified error lost its cause: %v", got)
+			}
+		})
+	}
+}
+
+// A DRM refusal must not trigger the 403 fallback-client retry — there is no
+// client that can decrypt it, so a second attempt only wastes a paced slot.
+func TestDRMDoesNotTriggerFallbackClientRetry(t *testing.T) {
+	stderr := "ERROR: This format is DRM protected; Try selecting another format"
+	if shouldRetryWithFallbackClient(stderr) {
+		t.Error("a DRM error must not retry under the fallback player client")
+	}
+}
+
 func TestClassifyErrorMarksThrottling(t *testing.T) {
 	tests := []struct {
 		name          string
