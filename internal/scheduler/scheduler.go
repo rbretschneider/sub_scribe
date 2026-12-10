@@ -22,16 +22,25 @@ const defaultInterval = 1 * time.Minute
 const pruneInterval = 6 * time.Hour
 
 // SourceScheduler is the narrow slice of source persistence the scheduler needs.
-// The store's source repository satisfies it structurally.
+// The store's source repository satisfies it structurally. The scheduler no
+// longer marks a source indexed: that is done by the index task when it actually
+// succeeds, so a source that cannot be scanned (throttled, offline) stays due
+// and is retried rather than being recorded as indexed before it ever ran.
 type SourceScheduler interface {
 	DueForIndex(ctx context.Context, now time.Time) ([]domain.Source, error)
-	MarkIndexed(ctx context.Context, id int64, now time.Time) error
 }
 
-// Enqueuer schedules a task for later execution. The store's task repository
-// satisfies it.
+// Enqueuer schedules a task for later execution and reports which of a source's
+// tasks are still outstanding, so the scheduler never stacks a second scan on a
+// source whose last one has not finished. The store's task repository satisfies
+// it.
 type Enqueuer interface {
 	Enqueue(ctx context.Context, task jobs.Task) (int64, error)
+	// UnfinishedTypesForSource returns the task types with a pending or running
+	// task for the source, so a due source whose work is still in flight is not
+	// enqueued again — the pile-up that turns a day of throttling into hundreds
+	// of duplicate scans.
+	UnfinishedTypesForSource(ctx context.Context, sourceID int64) (map[jobs.TaskType]bool, error)
 }
 
 // Config groups the scheduler's collaborators and tunables so the constructor
@@ -128,21 +137,33 @@ func (s *Scheduler) enqueuePruneIfDue(ctx context.Context, now time.Time) {
 
 // enqueueForSource enqueues the index task for one source, plus a cleanup task
 // where retention is configured and a redownload scan (a cheap no-op unless the
-// source's profile sets a redownload age), then marks the source indexed.
+// source's profile sets a redownload age). It skips any of the three that still
+// has an unfinished task from a previous cycle, so a source that is slow to drain
+// — above all one the provider is rate-limiting — never accumulates duplicate
+// work. The source is not marked indexed here; the index task does that on
+// success, so a scan that never completes leaves the source due for a real retry.
 func (s *Scheduler) enqueueForSource(ctx context.Context, source domain.Source, now time.Time) error {
-	indexTask := jobs.NewTask(jobs.TaskIndexSource, now).ForSource(source.ID)
-	if _, err := s.tasks.Enqueue(ctx, indexTask); err != nil {
+	unfinished, err := s.tasks.UnfinishedTypesForSource(ctx, source.ID)
+	if err != nil {
 		return err
 	}
-	if source.RetentionAfter > 0 {
+	if !unfinished[jobs.TaskIndexSource] {
+		indexTask := jobs.NewTask(jobs.TaskIndexSource, now).ForSource(source.ID)
+		if _, err := s.tasks.Enqueue(ctx, indexTask); err != nil {
+			return err
+		}
+	}
+	if source.RetentionAfter > 0 && !unfinished[jobs.TaskCleanup] {
 		cleanupTask := jobs.NewTask(jobs.TaskCleanup, now).ForSource(source.ID)
 		if _, err := s.tasks.Enqueue(ctx, cleanupTask); err != nil {
 			return err
 		}
 	}
-	redownloadTask := jobs.NewTask(jobs.TaskRedownload, now).ForSource(source.ID)
-	if _, err := s.tasks.Enqueue(ctx, redownloadTask); err != nil {
-		return err
+	if !unfinished[jobs.TaskRedownload] {
+		redownloadTask := jobs.NewTask(jobs.TaskRedownload, now).ForSource(source.ID)
+		if _, err := s.tasks.Enqueue(ctx, redownloadTask); err != nil {
+			return err
+		}
 	}
-	return s.sources.MarkIndexed(ctx, source.ID, now)
+	return nil
 }

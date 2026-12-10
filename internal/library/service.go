@@ -18,6 +18,7 @@ import (
 	"sub_scribe/internal/events"
 	"sub_scribe/internal/jobs"
 	"sub_scribe/internal/naming"
+	"sub_scribe/internal/pacing"
 	"sub_scribe/internal/ytdlp"
 )
 
@@ -60,7 +61,12 @@ type Deps struct {
 	// DownloadPace rations how often a download may start. Nil means unpaced,
 	// which is what tests and a deliberately disabled configuration both want.
 	DownloadPace DownloadPacer
-	MediaDir     string
+	// Cooldown makes a provider's throttle backoff global: once a scan or
+	// download is rate-limited, every task bound for that provider waits out the
+	// window instead of hammering it in turn. Nil disables the global cooldown
+	// (per-task backoff still applies).
+	Cooldown *pacing.Cooldown
+	MediaDir string
 	// TempDir is handed to yt-dlp as its scratch space so partial downloads never
 	// touch MediaDir. Empty leaves yt-dlp's default in place.
 	TempDir     string
@@ -536,15 +542,23 @@ func (s *Service) IndexSource(ctx context.Context, sourceID int64) error {
 	now := s.deps.Clock.Now()
 	source.DownloadCutoff = source.EffectiveCutoff(now)
 
+	// If this provider is already cooling down from an earlier rate-limit, do not
+	// scan it at all — hold the task until the window passes. Scanning anyway is
+	// what keeps the provider's session limit from ever resetting.
+	if until, cooling := s.cooldownUntil(now, source.URL); cooling {
+		return jobs.Defer(until, throttledReason)
+	}
+
 	entries, err := s.deps.Runner.Index(ctx, source.URL, ytdlp.IndexOptions{
 		CookiesPath: s.cookieArgFor(source),
 		DateAfter:   cutoffDateArg(source.DownloadCutoff),
 	})
 	if errors.Is(err, ytdlp.ErrThrottled) {
-		slog.WarnContext(ctx, "provider throttling detected during scan; backing off",
+		s.tripCooldown(now, source.URL)
+		slog.WarnContext(ctx, "provider throttling detected during scan; cooling down the provider",
 			"source_id", source.ID, "name", source.Name,
-			"until", now.Add(throttleBackoff), "cause", err)
-		return jobs.Defer(now.Add(throttleBackoff), throttledReason)
+			"until", now.Add(globalThrottleCooldown), "cause", err)
+		return jobs.Defer(now.Add(globalThrottleCooldown), throttledReason)
 	}
 	if err != nil {
 		return fmt.Errorf("index %q: %w", source.URL, err)
@@ -790,6 +804,12 @@ func (s *Service) DownloadMedia(ctx context.Context, mediaID int64, attempt jobs
 	}
 
 	now := s.deps.Clock.Now()
+	// Hold off entirely while the provider is cooling down from a rate-limit,
+	// before the item is even marked downloading, so a backlog of ready downloads
+	// does not keep poking a provider that has told us to wait.
+	if until, cooling := s.cooldownUntil(now, source.URL); cooling {
+		return jobs.Defer(until, throttledReason)
+	}
 	if err := s.deps.Media.SetStatus(ctx, mediaID, domain.MediaDownloading, now); err != nil {
 		return fmt.Errorf("set downloading: %w", err)
 	}
@@ -1074,6 +1094,42 @@ func (s *Service) recordFailure(ctx context.Context, mediaID int64, media domain
 // that the queue recovers the same day.
 const throttleBackoff = 45 * time.Minute
 
+// globalThrottleCooldown is how long all work for a provider is held off after it
+// rate-limits us. YouTube's own message says a throttled session is limited "for
+// up to an hour", so the whole-provider pause matches that: a shorter window just
+// walks back into the limit, and the per-task backoff above cannot help because
+// the next of hundreds of queued tasks would hit the provider seconds later.
+const globalThrottleCooldown = time.Hour
+
+// providerKey reduces a URL to the provider it addresses — its host without a
+// leading "www." — so every source and item on the same provider shares one
+// cooldown. An unparseable URL yields an empty key, which the Cooldown ignores.
+func providerKey(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimPrefix(strings.ToLower(parsed.Hostname()), "www.")
+}
+
+// cooldownUntil reports whether the provider addressed by rawURL is cooling down,
+// and until when. It is a no-op (never cooling) when no Cooldown is configured.
+func (s *Service) cooldownUntil(now time.Time, rawURL string) (time.Time, bool) {
+	if s.deps.Cooldown == nil {
+		return time.Time{}, false
+	}
+	return s.deps.Cooldown.Until(providerKey(rawURL), now)
+}
+
+// tripCooldown starts the global cooldown for the provider addressed by rawURL,
+// so every other task bound for it holds off too. A no-op without a Cooldown.
+func (s *Service) tripCooldown(now time.Time, rawURL string) {
+	if s.deps.Cooldown == nil {
+		return
+	}
+	s.deps.Cooldown.Trip(providerKey(rawURL), now.Add(globalThrottleCooldown))
+}
+
 // throttledReason explains the pause on the job's detail view, so a backed-off
 // task reads as deliberate caution rather than a stall.
 const throttledReason = "provider is rate-limiting us; backing off before trying again"
@@ -1084,13 +1140,18 @@ const throttledReason = "provider is rate-limiting us; backing off before trying
 // item returns to pending so the dashboard does not show a download that is not
 // happening.
 func (s *Service) deferThrottled(ctx context.Context, mediaID int64, media domain.Media, cause error, now time.Time) error {
+	// Cool the whole provider down, not just this one item: the watch URL carries
+	// the provider's host, so every other queued download for it waits out the
+	// same window instead of taking its turn at the rate-limit.
+	s.tripCooldown(now, media.WatchURL())
 	if err := s.deps.Media.SetStatus(ctx, mediaID, domain.MediaPending, now); err != nil {
 		return fmt.Errorf("return throttled media to pending: %w", err)
 	}
-	slog.WarnContext(ctx, "provider throttling detected; backing off",
+	until := now.Add(globalThrottleCooldown)
+	slog.WarnContext(ctx, "provider throttling detected; cooling down the provider",
 		"media_id", mediaID, "title", media.Metadata.Title,
-		"until", now.Add(throttleBackoff), "cause", cause)
-	return jobs.Defer(now.Add(throttleBackoff), throttledReason)
+		"until", until, "cause", cause)
+	return jobs.Defer(until, throttledReason)
 }
 
 // markUnavailable records that the provider refuses to serve this item at all.

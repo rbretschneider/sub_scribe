@@ -15,6 +15,7 @@ import (
 	"sub_scribe/internal/events"
 	"sub_scribe/internal/jobs"
 	"sub_scribe/internal/naming"
+	"sub_scribe/internal/pacing"
 	"sub_scribe/internal/ytdlp"
 )
 
@@ -1042,6 +1043,9 @@ type harness struct {
 	// duplicates, when set, is the cross-source duplicate index. Nil leaves the
 	// check off, which is what most tests want.
 	duplicates DuplicateIndex
+	// cooldown is the global provider throttle gate, present by default so the
+	// real throttle-trips-cooldown behaviour is exercised.
+	cooldown *pacing.Cooldown
 }
 
 func newHarness(t *testing.T) *harness {
@@ -1061,6 +1065,7 @@ func newHarness(t *testing.T) *harness {
 		notifier: &fakeNotifier{},
 		hook:     &fakeHook{},
 		pub:      &capturingPublisher{},
+		cooldown: pacing.NewCooldown(),
 		now:      now,
 		mediaDir: t.TempDir(),
 		tempDir:  t.TempDir(),
@@ -1090,6 +1095,7 @@ func (h *harness) rebuildService() {
 		Events:       h.pub,
 		Clock:        fixedClock{t: h.now},
 		DownloadPace: h.pace,
+		Cooldown:     h.cooldown,
 		MediaDir:     h.mediaDir,
 		TempDir:      h.tempDir,
 		CookiesPath:  "",
@@ -1535,7 +1541,7 @@ func TestDownloadMediaBacksOffWhenThrottled(t *testing.T) {
 	if !errors.As(err, &deferral) {
 		t.Fatalf("expected a jobs.Deferral, got %v", err)
 	}
-	if want := h.now.Add(throttleBackoff); !deferral.RunAfter.Equal(want) {
+	if want := h.now.Add(globalThrottleCooldown); !deferral.RunAfter.Equal(want) {
 		t.Errorf("RunAfter = %v, want %v", deferral.RunAfter, want)
 	}
 
@@ -1561,9 +1567,79 @@ func TestIndexSourceBacksOffWhenThrottled(t *testing.T) {
 	if !errors.As(err, &deferral) {
 		t.Fatalf("expected a jobs.Deferral, got %v", err)
 	}
-	if want := h.now.Add(throttleBackoff); !deferral.RunAfter.Equal(want) {
+	if want := h.now.Add(globalThrottleCooldown); !deferral.RunAfter.Equal(want) {
 		t.Errorf("RunAfter = %v, want %v", deferral.RunAfter, want)
 	}
+}
+
+func TestThrottledScanCoolsDownEveryOtherSourceOnTheProvider(t *testing.T) {
+	// Two YouTube sources. The first is throttled; the second must then defer
+	// without ever calling the provider — the whole-provider cooldown, which is
+	// what stops a backlog of scans from keeping the rate-limit alive.
+	h := newHarness(t)
+	profileID := h.seedProfile(t)
+	first, _ := h.svc.AddSource(context.Background(), AddSourceInput{
+		Name: "First", URL: "https://www.youtube.com/@first",
+		CollectionType: domain.CollectionChannel, MediaProfileID: profileID,
+		CookieBehavior: domain.CookieDisabled,
+	})
+	second, _ := h.svc.AddSource(context.Background(), AddSourceInput{
+		Name: "Second", URL: "https://www.youtube.com/@second",
+		CollectionType: domain.CollectionChannel, MediaProfileID: profileID,
+		CookieBehavior: domain.CookieDisabled,
+	})
+
+	h.runner.indexErr = fmt.Errorf("%w: 429 Too Many Requests", ytdlp.ErrThrottled)
+	if err := h.svc.IndexSource(context.Background(), first.ID); !isDeferral(err) {
+		t.Fatalf("first scan: expected a deferral, got %v", err)
+	}
+	callsAfterFirst := h.runner.indexCalls
+
+	// The second scan should not reach the provider at all.
+	err := h.svc.IndexSource(context.Background(), second.ID)
+	var deferral *jobs.Deferral
+	if !errors.As(err, &deferral) {
+		t.Fatalf("second scan: expected a deferral while the provider cools down, got %v", err)
+	}
+	if deferral.RunAfter.Before(h.now.Add(globalThrottleCooldown)) {
+		t.Errorf("second scan deferred only until %v, want at least the cooldown window", deferral.RunAfter)
+	}
+	if h.runner.indexCalls != callsAfterFirst {
+		t.Errorf("second scan hit the provider %d time(s) while it was cooling down", h.runner.indexCalls-callsAfterFirst)
+	}
+}
+
+func TestCoolingDownProviderDefersDownloadsWithoutHittingIt(t *testing.T) {
+	h := newHarness(t)
+	profileID := h.seedProfile(t)
+	src, _ := h.svc.AddSource(context.Background(), validInput(profileID))
+
+	// The provider is already cooling down from an earlier rate-limit.
+	h.cooldown.Trip(providerKey(src.URL), h.now.Add(30*time.Minute))
+
+	mediaID, _ := h.media.Upsert(context.Background(), domain.Media{
+		SourceID: src.ID, ExternalID: "abc123", Status: domain.MediaPending,
+		Metadata: domain.MediaMetadata{Title: "Waiting"},
+	})
+
+	err := h.svc.DownloadMedia(context.Background(), mediaID, firstAttempt)
+	var deferral *jobs.Deferral
+	if !errors.As(err, &deferral) {
+		t.Fatalf("expected a deferral while cooling down, got %v", err)
+	}
+	if h.runner.downloadCalls != 0 {
+		t.Errorf("download hit the provider %d time(s) while it was cooling down", h.runner.downloadCalls)
+	}
+	got, _ := h.media.Get(context.Background(), mediaID)
+	if got.Status != domain.MediaPending {
+		t.Errorf("a deferred download must leave the item pending, got %q", got.Status)
+	}
+}
+
+// isDeferral reports whether err carries a jobs.Deferral.
+func isDeferral(err error) bool {
+	var deferral *jobs.Deferral
+	return errors.As(err, &deferral)
 }
 
 func TestEnforceRetention(t *testing.T) {
