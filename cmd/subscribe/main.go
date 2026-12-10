@@ -167,6 +167,7 @@ func buildService(cfg config.Config, db *store.DB, hub *events.Hub, clock jobs.C
 		Queue:        db.Tasks(),
 		Runner:       buildRunner(cfg),
 		DownloadPace: downloadPacerFor(cfg),
+		Cooldown:     pacing.NewCooldown(),
 		Naming:       naming.NewRenderer(),
 		Metadata:     metadata.NewWriter(),
 		Artwork:      artwork.NewWriter(nil),

@@ -16,29 +16,30 @@ type fixedClock struct{ t time.Time }
 
 func (c fixedClock) Now() time.Time { return c.t }
 
-// fakeSources records marked-indexed ids and returns a fixed due list.
+// fakeSources returns a fixed due list.
 type fakeSources struct {
-	due       []domain.Source
-	markedIDs []int64
+	due []domain.Source
 }
 
 func (f *fakeSources) DueForIndex(context.Context, time.Time) ([]domain.Source, error) {
 	return f.due, nil
 }
 
-func (f *fakeSources) MarkIndexed(_ context.Context, id int64, _ time.Time) error {
-	f.markedIDs = append(f.markedIDs, id)
-	return nil
-}
-
-// fakeEnqueuer records every enqueued task's type and source.
+// fakeEnqueuer records every enqueued task's type and source, and reports a
+// configurable set of already-unfinished task types per source so the dedup
+// guard can be exercised.
 type fakeEnqueuer struct {
-	tasks []jobs.Task
+	tasks      []jobs.Task
+	unfinished map[int64]map[jobs.TaskType]bool
 }
 
 func (f *fakeEnqueuer) Enqueue(_ context.Context, task jobs.Task) (int64, error) {
 	f.tasks = append(f.tasks, task)
 	return int64(len(f.tasks)), nil
+}
+
+func (f *fakeEnqueuer) UnfinishedTypesForSource(_ context.Context, sourceID int64) (map[jobs.TaskType]bool, error) {
+	return f.unfinished[sourceID], nil
 }
 
 func silentScheduler(sources SourceScheduler, tasks Enqueuer) *Scheduler {
@@ -50,7 +51,7 @@ func silentScheduler(sources SourceScheduler, tasks Enqueuer) *Scheduler {
 	})
 }
 
-func TestTickEnqueuesIndexAndMarksEachDueSource(t *testing.T) {
+func TestTickEnqueuesIndexForEachDueSource(t *testing.T) {
 	sources := &fakeSources{due: []domain.Source{{ID: 1}, {ID: 2}}}
 	enqueuer := &fakeEnqueuer{}
 	sched := silentScheduler(sources, enqueuer)
@@ -59,17 +60,50 @@ func TestTickEnqueuesIndexAndMarksEachDueSource(t *testing.T) {
 		t.Fatalf("Tick() error = %v", err)
 	}
 
-	var indexTasks int
+	if got := countOfType(enqueuer.tasks, jobs.TaskIndexSource); got != 2 {
+		t.Errorf("enqueued %d index tasks, want 2", got)
+	}
+}
+
+func TestTickSkipsSourcesWithUnfinishedWork(t *testing.T) {
+	// Source 1 already has an index and a redownload in flight; source 2 has only
+	// a redownload outstanding. The scheduler must not stack a duplicate of the
+	// work already queued, but must still enqueue what is missing — this is the
+	// guard against the duplicate-scan pile-up a throttled day would otherwise
+	// create.
+	sources := &fakeSources{due: []domain.Source{{ID: 1}, {ID: 2}}}
+	enqueuer := &fakeEnqueuer{unfinished: map[int64]map[jobs.TaskType]bool{
+		1: {jobs.TaskIndexSource: true, jobs.TaskRedownload: true},
+		2: {jobs.TaskRedownload: true},
+	}}
+	sched := silentScheduler(sources, enqueuer)
+
+	if err := sched.Tick(context.Background()); err != nil {
+		t.Fatalf("Tick() error = %v", err)
+	}
+
+	var index1, index2, redownloads int
 	for _, task := range enqueuer.tasks {
-		if task.Type == jobs.TaskIndexSource {
-			indexTasks++
+		if task.SourceID == nil {
+			continue
+		}
+		switch {
+		case task.Type == jobs.TaskIndexSource && *task.SourceID == 1:
+			index1++
+		case task.Type == jobs.TaskIndexSource && *task.SourceID == 2:
+			index2++
+		case task.Type == jobs.TaskRedownload:
+			redownloads++
 		}
 	}
-	if indexTasks != 2 {
-		t.Errorf("enqueued %d index tasks, want 2", indexTasks)
+	if index1 != 0 {
+		t.Errorf("source 1 already has an index in flight; enqueued %d more, want 0", index1)
 	}
-	if len(sources.markedIDs) != 2 {
-		t.Errorf("marked %d sources indexed, want 2 (prevents duplicate enqueues)", len(sources.markedIDs))
+	if index2 != 1 {
+		t.Errorf("source 2 has no index in flight; enqueued %d, want 1", index2)
+	}
+	if redownloads != 0 {
+		t.Errorf("both sources already have a redownload in flight; enqueued %d more, want 0", redownloads)
 	}
 }
 
